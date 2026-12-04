@@ -75,6 +75,14 @@ export interface VerifyOtpResponse {
 /**
  * Citizen User representation.
  */
+export const citizenPasswordLoginSchema = z.object({
+  phoneNumber: z.string().trim().min(10, 'Valid 10-digit mobile number is required'),
+  password: z.string().min(4, 'Password must be at least 4 characters'),
+  fullName: z.string().trim().max(100).optional(),
+});
+
+export type CitizenPasswordLoginInput = z.infer<typeof citizenPasswordLoginSchema>;
+
 export interface CitizenUser {
   id: string;
   phoneNumber: string;

@@ -40,6 +40,11 @@ export const GrievanceCard: React.FC<GrievanceCardProps> = ({
               {grievance.trackingNumber}
             </span>
             <CategoryBadge category={grievance.category} />
+            {grievance.finalCategory && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-800">
+                Final: {grievance.finalCategory}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             <PriorityBadge priority={grievance.priority} />

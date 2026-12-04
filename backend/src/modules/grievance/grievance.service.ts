@@ -11,10 +11,13 @@ import {
 } from './grievance.model.js';
 import { UserModel } from '../auth/user.model.js';
 import { getJammuWard } from '../../utils/jammuWards.js';
+import { analyzeComplaintWithClip, assessComplaintPriority } from '../../services/mlAnalysis.service.js';
 import type {
   CreateGrievanceInput,
   FormattedGrievance,
   UpdateGrievanceStatusInput,
+  UpdateGrievanceCategoryInput,
+  UpdateGrievancePriorityInput,
   GrievanceFilterOptions,
   PublicMapGrievance,
   PublicGrievanceStats,
@@ -83,6 +86,7 @@ export class GrievanceService {
     const reporterPhone = input.isAnonymous ? undefined : userPayload.phoneNumber;
 
     // Validate that referenced image actually exists if local storage is used
+    let localImagePath: string | undefined;
     if (config.storage.provider === 'local') {
       const rawKey = input.imageKey || (input.imageUrl?.startsWith('/uploads/') ? path.basename(input.imageUrl) : undefined);
       if (rawKey) {
@@ -94,6 +98,7 @@ export class GrievanceService {
         if (!filePath.startsWith(baseUploadDir)) {
           throw new BadRequestError('Invalid file path for evidence image.');
         }
+        localImagePath = filePath;
 
         try {
           await fs.promises.access(filePath);
@@ -118,6 +123,16 @@ export class GrievanceService {
       note: 'Initial grievance submitted via CivicConnect Web',
     };
 
+    // Run CLIP AI category analysis and priority assessment (never blocks complaint creation)
+    const [aiAnalysis, priorityAssessment] = await Promise.all([
+      localImagePath
+        ? analyzeComplaintWithClip(localImagePath, input.description, input.category)
+        : Promise.resolve(undefined),
+      assessComplaintPriority(input.description, input.category, localImagePath),
+    ]);
+
+    const provisionalPriority = priorityAssessment.aiSuggestedPriority || 'MEDIUM';
+
     const doc = await GrievanceModel.create({
       citizenId: citizenObjectId, // strictly derived from userPayload.sub
       trackingNumber,
@@ -125,7 +140,7 @@ export class GrievanceService {
       description: input.description,
       category: input.category,
       status: 'REPORTED',
-      priority: 'MEDIUM',
+      priority: provisionalPriority,
       location: {
         latitude: input.location.latitude,
         longitude: input.location.longitude,
@@ -147,6 +162,8 @@ export class GrievanceService {
       supportedBy: [citizenObjectId],
       slaDeadline,
       timeline: [initialTimelineEvent],
+      ...(aiAnalysis ? { aiAnalysis } : {}),
+      priorityAssessment,
     });
 
     return formatGrievance(doc, userPayload.sub);
@@ -329,6 +346,84 @@ export class GrievanceService {
     doc.timeline.push(timelineEvent);
     await doc.save();
 
+    return formatGrievance(doc, actorPayload.sub);
+  }
+
+  /**
+   * Sets the administrator's final reviewed category without overwriting
+   * the citizen's original submitted category.
+   */
+  async updateGrievanceCategory(
+    grievanceId: string,
+    input: UpdateGrievanceCategoryInput,
+    actorPayload: AuthJwtPayload
+  ): Promise<FormattedGrievance> {
+    if (!mongoose.isValidObjectId(grievanceId)) {
+      throw new BadRequestError('Invalid grievance ID format.');
+    }
+
+    const doc = await GrievanceModel.findById(grievanceId);
+    if (!doc) {
+      throw new NotFoundError('Grievance not found.');
+    }
+
+    doc.finalCategory = input.finalCategory;
+    doc.categoryReviewedAt = new Date();
+    doc.timeline.push({
+      id: `tl-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      status: doc.status,
+      timestamp: new Date(),
+      actor: actorPayload.role || 'Municipal Admin',
+      note:
+        input.note?.trim() ||
+        `Final category reviewed and set to ${input.finalCategory} (citizen submitted: ${doc.category})`,
+    });
+
+    await doc.save();
+    return formatGrievance(doc, actorPayload.sub);
+  }
+
+  /**
+   * Allows an authorized administrator to set the final complaint priority
+   * while preserving the AI-suggested priority and reason.
+   */
+  async updateGrievancePriority(
+    grievanceId: string,
+    input: UpdateGrievancePriorityInput,
+    actorPayload: AuthJwtPayload
+  ): Promise<FormattedGrievance> {
+    if (!mongoose.isValidObjectId(grievanceId)) {
+      throw new BadRequestError('Invalid grievance ID format.');
+    }
+
+    const doc = await GrievanceModel.findById(grievanceId);
+    if (!doc) {
+      throw new NotFoundError('Grievance not found.');
+    }
+
+    const previousPriority = doc.priority;
+    doc.priority = input.priority;
+
+    const existingAssessment = doc.priorityAssessment || { status: 'unavailable' as const };
+    doc.priorityAssessment = {
+      ...existingAssessment,
+      priorityReviewStatus: 'REVIEWED',
+      priorityReviewedBy: actorPayload.sub,
+      priorityReviewedAt: new Date().toISOString(),
+      ...(input.note?.trim() ? { priorityReviewNote: input.note.trim() } : {}),
+    };
+
+    doc.timeline.push({
+      id: `tl-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      status: doc.status,
+      timestamp: new Date(),
+      actor: actorPayload.role || 'Municipal Admin',
+      note:
+        input.note?.trim() ||
+        `Priority updated from ${previousPriority} to ${input.priority} by administrator.`,
+    });
+
+    await doc.save();
     return formatGrievance(doc, actorPayload.sub);
   }
 }

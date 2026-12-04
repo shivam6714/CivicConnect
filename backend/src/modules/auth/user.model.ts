@@ -7,6 +7,7 @@ export interface IUserDocument extends Document {
   wardNumber?: number;
   role: 'citizen' | 'official' | 'admin';
   isPhoneVerified: boolean;
+  passwordHash?: string;
   lastLoginAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -39,6 +40,10 @@ const userSchema = new Schema<IUserDocument>(
       type: Boolean,
       default: false,
       required: true,
+    },
+    passwordHash: {
+      type: String,
+      required: false,
     },
     lastLoginAt: {
       type: Date,
