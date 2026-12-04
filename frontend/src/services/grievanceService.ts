@@ -222,15 +222,28 @@ export const grievanceService = {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const response = await fetch('/api/upload', {
+    const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+    const response = await fetch(`${apiBaseUrl}/api/upload`, {
       method: 'POST',
       headers,
       body: formData,
     });
 
-    const data = await response.json();
-    if (!response.ok || !data.success) {
-      const errorMsg = data?.error?.message || data?.message || 'Failed to upload photographic evidence.';
+    const rawText = await response.text();
+    let data: any = null;
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Upload failed (HTTP ${response.status}): Invalid non-JSON response from server.`);
+      }
+    }
+
+    if (!response.ok || !data?.success) {
+      const errorMsg =
+        data?.error?.message ||
+        data?.message ||
+        `Failed to upload photographic evidence (HTTP ${response.status}).`;
       throw new Error(errorMsg);
     }
 
