@@ -12,7 +12,7 @@ import {
   AlertCircle,
   ImageOff,
 } from 'lucide-react';
-import { Grievance, GrievanceStatus } from '../../types/grievance';
+import { Grievance, GrievanceCategory, GrievancePriority, GrievanceStatus } from '../../types/grievance';
 import { useAuth } from '../../context/AuthContext';
 import { grievanceService } from '../../services/grievanceService';
 import { getAccessibleImageUrl } from '../../utils/imageUtils';
@@ -38,11 +38,29 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateSuccess, setUpdateSuccess] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [selectedFinalCategory, setSelectedFinalCategory] = useState<GrievanceCategory | ''>('');
+  const [categoryNote, setCategoryNote] = useState('');
+  const [isUpdatingCategory, setIsUpdatingCategory] = useState(false);
+  const [categorySuccess, setCategorySuccess] = useState(false);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [selectedFinalPriority, setSelectedFinalPriority] = useState<GrievancePriority | ''>('');
+  const [priorityNote, setPriorityNote] = useState('');
+  const [isUpdatingPriority, setIsUpdatingPriority] = useState(false);
+  const [prioritySuccess, setPrioritySuccess] = useState(false);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
   const [imageError, setImageError] = useState(false);
 
   React.useEffect(() => {
     setImageError(false);
-  }, [grievance?.id]);
+    setSelectedFinalCategory(grievance?.finalCategory || grievance?.aiAnalysis?.suggestedCategory || grievance?.category || '');
+    setCategoryNote('');
+    setCategorySuccess(false);
+    setCategoryError(null);
+    setSelectedFinalPriority(grievance?.priority || grievance?.priorityAssessment?.aiSuggestedPriority || 'MEDIUM');
+    setPriorityNote('');
+    setPrioritySuccess(false);
+    setPriorityError(null);
+  }, [grievance?.id, grievance?.finalCategory, grievance?.priority]);
 
   if (!isOpen || !grievance) return null;
 
@@ -73,6 +91,60 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
       setUpdateError(msg);
     } finally {
       setIsUpdating(false);
+    }
+  };
+
+  const handleCategoryReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFinalCategory) return;
+
+    setIsUpdatingCategory(true);
+    setCategoryError(null);
+    setCategorySuccess(false);
+    try {
+      const updated = await grievanceService.updateGrievanceCategory(
+        currentGrievance.id,
+        selectedFinalCategory,
+        categoryNote.trim() || undefined
+      );
+      setCategorySuccess(true);
+      if (onStatusUpdated) {
+        onStatusUpdated(updated);
+      }
+      setTimeout(() => setCategorySuccess(false), 3000);
+    } catch (err: unknown) {
+      setCategoryError(
+        err instanceof Error ? err.message : 'Failed to save final category.'
+      );
+    } finally {
+      setIsUpdatingCategory(false);
+    }
+  };
+
+  const handlePriorityReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFinalPriority) return;
+
+    setIsUpdatingPriority(true);
+    setPriorityError(null);
+    setPrioritySuccess(false);
+    try {
+      const updated = await grievanceService.updateGrievancePriority(
+        currentGrievance.id,
+        selectedFinalPriority,
+        priorityNote.trim() || undefined
+      );
+      setPrioritySuccess(true);
+      if (onStatusUpdated) {
+        onStatusUpdated(updated);
+      }
+      setTimeout(() => setPrioritySuccess(false), 3000);
+    } catch (err: unknown) {
+      setPriorityError(
+        err instanceof Error ? err.message : 'Failed to save final priority.'
+      );
+    } finally {
+      setIsUpdatingPriority(false);
     }
   };
 
@@ -246,6 +318,257 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* ADMIN-ONLY: CLIP AI ANALYSIS & FINAL CATEGORY REVIEW */}
+          {isAdmin && (
+            <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-navy-900 uppercase tracking-wider">
+                  <Sparkles className="w-4 h-4 text-indigo-600" />
+                  AI Category & Similarity Analysis (Admin Review)
+                </div>
+                {!currentGrievance.aiAnalysis ? (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
+                    Not Analyzed (Legacy / No Image)
+                  </span>
+                ) : currentGrievance.aiAnalysis.status === 'completed' ? (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-100 text-teal-800">
+                    Status: completed
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
+                    Status: {currentGrievance.aiAnalysis.status}
+                  </span>
+                )}
+              </div>
+
+              {currentGrievance.aiAnalysis?.status === 'completed' && (
+                <>
+                  {/* Agreement / Mismatch / Ambiguity Indicators */}
+                  <div className="flex flex-wrap gap-2">
+                    {currentGrievance.aiAnalysis.isCategoryMatch ? (
+                      <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-100 text-emerald-800">
+                        Category Agreement
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-100 text-rose-800">
+                        Category Mismatch
+                      </span>
+                    )}
+                    {currentGrievance.aiAnalysis.isAmbiguous && (
+                      <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-100 text-amber-800">
+                        Ambiguous Prediction
+                      </span>
+                    )}
+                    {currentGrievance.aiAnalysis.reviewRequired && (
+                      <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-100 text-indigo-800">
+                        Admin Review Required
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Key Comparison Metrics */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white p-3 rounded-lg border border-indigo-100">
+                    <div>
+                      <span className="text-civic-secondary block">Citizen-Selected Category</span>
+                      <span className="font-semibold text-navy-900">{currentGrievance.category}</span>
+                    </div>
+                    <div>
+                      <span className="text-civic-secondary block">AI-Suggested Category</span>
+                      <span className="font-semibold text-indigo-700">
+                        {currentGrievance.aiAnalysis.suggestedCategory || 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-civic-secondary block">Image–Description Cosine Similarity</span>
+                      <span className="font-mono font-semibold text-navy-900">
+                        {currentGrievance.aiAnalysis.descriptionImageSimilarity?.toFixed(4) ?? 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-civic-secondary block">Description–Category Cosine Similarity</span>
+                      <span className="font-mono font-semibold text-navy-900">
+                        {currentGrievance.aiAnalysis.descriptionCategorySimilarity?.toFixed(4) ?? 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-civic-secondary block">Top-2 Category Margin</span>
+                      <span className="font-mono font-semibold text-navy-900">
+                        {currentGrievance.aiAnalysis.categoryMargin?.toFixed(4) ?? 'N/A'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-civic-secondary block">Admin Final Category</span>
+                      <span className="font-semibold text-teal-700">
+                        {currentGrievance.finalCategory || 'Pending Admin Decision'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* All 7 Category Cosine Similarity Scores */}
+                  {currentGrievance.aiAnalysis.categoryScores && (
+                    <div className="bg-white p-3 rounded-lg border border-indigo-100 space-y-2">
+                      <p className="text-[11px] font-semibold text-civic-secondary uppercase tracking-wider">
+                        All Category Cosine Similarity Scores (Not Probabilities)
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                        {Object.entries(currentGrievance.aiAnalysis.categoryScores)
+                          .sort(([, a], [, b]) => b - a)
+                          .map(([cat, score]) => (
+                            <div
+                              key={cat}
+                              className="flex items-center justify-between px-2 py-1 rounded bg-gray-50"
+                            >
+                              <span className="font-medium text-navy-900">{cat}</span>
+                              <span className="font-mono text-gray-700">{score.toFixed(4)}</span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Admin Final Category Decision Form */}
+              <form onSubmit={handleCategoryReview} className="bg-white p-3 rounded-lg border border-indigo-100 space-y-2.5">
+                <label className="block text-xs font-semibold text-navy-900">
+                  Admin Final Category Decision (Preserves Citizen Category)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={selectedFinalCategory}
+                    onChange={(e) => setSelectedFinalCategory(e.target.value as GrievanceCategory)}
+                    className="flex-1 px-3 py-1.5 text-xs border border-civic-border rounded-lg bg-white"
+                  >
+                    <option value="POTHOLE_ROAD">POTHOLE_ROAD — Pothole / Road Damage</option>
+                    <option value="STREET_LIGHT">STREET_LIGHT — Broken Street Light</option>
+                    <option value="GARBAGE_ACCUMULATION">GARBAGE_ACCUMULATION — Garbage & Waste</option>
+                    <option value="DRAINAGE_SEWAGE">DRAINAGE_SEWAGE — Drainage / Sewage</option>
+                    <option value="WATER_SUPPLY">WATER_SUPPLY — Water Leakage (PHE)</option>
+                    <option value="ENCROACHMENT">ENCROACHMENT — Encroachment / Public Space</option>
+                    <option value="OTHER">OTHER — Other Civic Hazard</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingCategory || !selectedFinalCategory}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {isUpdatingCategory ? 'Saving...' : 'Save Final Category'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={categoryNote}
+                  onChange={(e) => setCategoryNote(e.target.value)}
+                  placeholder="Optional admin review note..."
+                  className="w-full px-3 py-1.5 text-xs border border-civic-border rounded-lg"
+                />
+                {categorySuccess && (
+                  <p className="text-xs text-teal-700 font-medium">Final category saved.</p>
+                )}
+                {categoryError && (
+                  <p className="text-xs text-rose-600 font-medium">{categoryError}</p>
+                )}
+              </form>
+            </div>
+          )}
+
+          {/* ADMIN-ONLY: AI PRIORITY ASSESSMENT & FINAL PRIORITY DECISION */}
+          {isAdmin && (
+            <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-navy-900 uppercase tracking-wider">
+                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                  AI Priority Assessment (Admin Review)
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white border border-amber-200 text-amber-900">
+                  {currentGrievance.priorityAssessment?.status
+                    ? `Assessment: ${currentGrievance.priorityAssessment.status}`
+                    : 'Assessment: legacy'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white p-3 rounded-lg border border-amber-100">
+                <div>
+                  <span className="text-civic-secondary block">Final Application Priority</span>
+                  <span className="font-bold text-navy-900">{currentGrievance.priority}</span>
+                </div>
+                <div>
+                  <span className="text-civic-secondary block">AI-Suggested Priority</span>
+                  <span className="font-semibold text-amber-700">
+                    {currentGrievance.priorityAssessment?.aiSuggestedPriority || 'Unavailable'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-civic-secondary block">Safety Risk</span>
+                  <span className="font-semibold text-navy-900">
+                    {currentGrievance.priorityAssessment?.safetyRisk || 'N/A'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-civic-secondary block">Admin Review Status</span>
+                  <span className="font-semibold text-teal-700">
+                    {currentGrievance.priorityAssessment?.priorityReviewStatus || 'PENDING'}
+                  </span>
+                </div>
+              </div>
+
+              {currentGrievance.priorityAssessment?.priorityReason && (
+                <div className="bg-white p-3 rounded-lg border border-amber-100 text-xs space-y-1.5">
+                  <p className="font-semibold text-navy-900">Assessment Reason</p>
+                  <p className="text-civic-secondary leading-relaxed">
+                    {currentGrievance.priorityAssessment.priorityReason}
+                  </p>
+                  {currentGrievance.priorityAssessment.severityIndicators &&
+                    currentGrievance.priorityAssessment.severityIndicators.length > 0 && (
+                      <ul className="list-disc list-inside text-[11px] text-gray-600 pt-1 space-y-0.5">
+                        {currentGrievance.priorityAssessment.severityIndicators.map((ind, i) => (
+                          <li key={i}>{ind}</li>
+                        ))}
+                      </ul>
+                    )}
+                </div>
+              )}
+
+              <form onSubmit={handlePriorityReview} className="bg-white p-3 rounded-lg border border-amber-100 space-y-2.5">
+                <label className="block text-xs font-semibold text-navy-900">
+                  Admin Final Priority Decision (Preserves AI Suggestion)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={selectedFinalPriority}
+                    onChange={(e) => setSelectedFinalPriority(e.target.value as GrievancePriority)}
+                    className="flex-1 px-3 py-1.5 text-xs border border-civic-border rounded-lg bg-white"
+                  >
+                    <option value="LOW">LOW — Minor maintenance / cleanliness</option>
+                    <option value="MEDIUM">MEDIUM — Moderate civic issue</option>
+                    <option value="HIGH">HIGH — Serious safety hazard / major disruption</option>
+                    <option value="CRITICAL">CRITICAL — Immediate threat to life / safety</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingPriority || !selectedFinalPriority}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    {isUpdatingPriority ? 'Saving...' : 'Save Final Priority'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={priorityNote}
+                  onChange={(e) => setPriorityNote(e.target.value)}
+                  placeholder="Optional priority review note..."
+                  className="w-full px-3 py-1.5 text-xs border border-civic-border rounded-lg"
+                />
+                {prioritySuccess && (
+                  <p className="text-xs text-teal-700 font-medium">Final priority saved.</p>
+                )}
+                {priorityError && (
+                  <p className="text-xs text-rose-600 font-medium">{priorityError}</p>
+                )}
+              </form>
+            </div>
+          )}
 
           {/* RESOLUTION EVIDENCE SECTION */}
           {currentGrievance.status === 'RESOLVED' && currentGrievance.resolutionEvidence && (

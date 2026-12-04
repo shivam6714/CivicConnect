@@ -8,6 +8,8 @@ import {
   type GrievancePriority,
   type FormattedGrievance,
   type PublicMapGrievance,
+  type GrievanceAiAnalysis,
+  type GrievancePriorityAssessment,
 } from './grievance.types.js';
 import { getJammuWard, type BackendJammuWard } from '../../utils/jammuWards.js';
 
@@ -54,6 +56,10 @@ export interface IGrievanceDocument extends Document {
   slaDeadline?: Date;
   resolvedAt?: Date;
   timeline: ITimelineEvent[];
+  aiAnalysis?: GrievanceAiAnalysis;
+  priorityAssessment?: GrievancePriorityAssessment;
+  finalCategory?: GrievanceCategory;
+  categoryReviewedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -193,6 +199,57 @@ const grievanceSchema = new Schema<IGrievanceDocument>(
       type: [timelineEventSchema],
       default: [],
     },
+    aiAnalysis: {
+      type: new Schema(
+        {
+          status: { type: String, enum: ['completed', 'unavailable', 'failed'], required: true },
+          model: { type: String },
+          modelVersion: { type: String },
+          suggestedCategory: { type: String, enum: GRIEVANCE_CATEGORIES },
+          categoryScores: { type: Schema.Types.Mixed },
+          descriptionImageSimilarity: { type: Number },
+          descriptionCategorySimilarity: { type: Number },
+          categoryMargin: { type: Number },
+          isCategoryMatch: { type: Boolean },
+          isAmbiguous: { type: Boolean },
+          reviewRequired: { type: Boolean },
+          analyzedAt: { type: String },
+        },
+        { _id: false }
+      ),
+      required: false,
+    },
+    finalCategory: {
+      type: String,
+      enum: GRIEVANCE_CATEGORIES,
+      required: false,
+    },
+    priorityAssessment: {
+      type: new Schema(
+        {
+          status: { type: String, enum: ['completed', 'unavailable', 'failed'], required: true },
+          aiSuggestedPriority: { type: String, enum: GRIEVANCE_PRIORITIES },
+          priorityReason: { type: String },
+          severityIndicators: { type: [String], default: undefined },
+          safetyRisk: { type: String, enum: ['LOW', 'MODERATE', 'HIGH', 'SEVERE'] },
+          reliability: { type: String, enum: ['LOW', 'MODERATE'] },
+          reviewRequired: { type: Boolean },
+          model: { type: String },
+          modelVersion: { type: String },
+          analyzedAt: { type: String },
+          priorityReviewStatus: { type: String, enum: ['PENDING', 'REVIEWED'], default: 'PENDING' },
+          priorityReviewedBy: { type: String },
+          priorityReviewedAt: { type: String },
+          priorityReviewNote: { type: String },
+        },
+        { _id: false }
+      ),
+      required: false,
+    },
+    categoryReviewedAt: {
+      type: Date,
+      required: false,
+    },
   },
   {
     timestamps: true,
@@ -255,6 +312,10 @@ export function formatGrievance(
       actor: tl.actor,
       note: tl.note || undefined,
     })),
+    aiAnalysis: doc.aiAnalysis || undefined,
+    priorityAssessment: doc.priorityAssessment || undefined,
+    finalCategory: doc.finalCategory || undefined,
+    categoryReviewedAt: doc.categoryReviewedAt ? doc.categoryReviewedAt.toISOString() : undefined,
   };
 }
 

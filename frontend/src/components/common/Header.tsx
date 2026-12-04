@@ -25,7 +25,6 @@ export const Header: React.FC = () => {
   const navLinks = isOfficer
     ? [
         { name: 'Overview', path: '/', icon: <Compass className="w-4 h-4" /> },
-        { name: 'Admin Console', path: '/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
         { name: 'Citizen Portal', path: '/citizen', icon: <UserCheck className="w-4 h-4" /> },
         { name: 'Municipal Triage', path: '/triage', icon: <LayoutDashboard className="w-4 h-4" /> },
         { name: 'Geospatial Map', path: '/map', icon: <MapIcon className="w-4 h-4" /> },
@@ -110,13 +109,6 @@ export const Header: React.FC = () => {
                       <Building2 className="w-3 h-3 text-teal-600" />
                       City Admin
                     </span>
-                    <Link
-                      to="/admin"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold shadow-2xs transition-colors"
-                    >
-                      <LayoutDashboard className="w-3.5 h-3.5 text-teal-400" />
-                      <span>Admin Console</span>
-                    </Link>
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5">

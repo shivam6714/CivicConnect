@@ -349,7 +349,14 @@ export const AdminGrievancesPage: React.FC = () => {
                       <span className="text-[11px] text-gray-500 block">{g.ward.name.split('&')[0]}</span>
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap text-civic-secondary">
-                      {g.category.replace(/_/g, ' ')}
+                      <span className="font-medium text-navy-900">
+                        {(g.finalCategory || g.category).replace(/_/g, ' ')}
+                      </span>
+                      {g.finalCategory && g.finalCategory !== g.category && (
+                        <span className="block text-[11px] text-gray-500">
+                          Citizen: {g.category.replace(/_/g, ' ')}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       {getPriorityBadge(g.priority)}

@@ -2,6 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import {
   createGrievanceSchema,
   updateGrievanceStatusSchema,
+  updateGrievanceCategorySchema,
+  updateGrievancePrioritySchema,
   type GrievanceFilterOptions,
   type GrievanceStatus,
   type GrievanceCategory,
@@ -234,6 +236,74 @@ export async function updateGrievanceStatusController(
     res.status(200).json({
       success: true,
       message: `Status updated to ${validatedInput.status} successfully.`,
+      complaint: result,
+      grievance: result,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Controller for PATCH /api/complaints/:id/category (Admin only).
+ * Records the administrator's final reviewed category while preserving the citizen's original category.
+ */
+export async function updateGrievanceCategoryController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError('Authentication token is required.');
+    }
+
+    const grievanceId = String(req.params.id || '');
+    const validatedInput = updateGrievanceCategorySchema.parse(req.body);
+    const result = await grievanceService.updateGrievanceCategory(
+      grievanceId,
+      validatedInput,
+      req.user
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `Final category set to ${validatedInput.finalCategory} successfully.`,
+      complaint: result,
+      grievance: result,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Controller for PATCH /api/complaints/:id/priority (Admin only).
+ * Records the administrator's final priority decision while preserving AI assessment.
+ */
+export async function updateGrievancePriorityController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError('Authentication token is required.');
+    }
+
+    const grievanceId = String(req.params.id || '');
+    const validatedInput = updateGrievancePrioritySchema.parse(req.body);
+    const result = await grievanceService.updateGrievancePriority(
+      grievanceId,
+      validatedInput,
+      req.user
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `Priority updated to ${validatedInput.priority} successfully.`,
       complaint: result,
       grievance: result,
       data: result,

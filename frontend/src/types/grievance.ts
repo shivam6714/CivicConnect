@@ -60,6 +60,49 @@ export interface ResolutionEvidence {
   officerName?: string;
 }
 
+export type AiAnalysisStatus = 'completed' | 'unavailable' | 'failed';
+
+export interface RankedCategoryScore {
+  category: GrievanceCategory;
+  similarity: number;
+  best_prompt?: string;
+}
+
+export interface GrievanceAiAnalysis {
+  status: AiAnalysisStatus;
+  model?: string;
+  modelVersion?: string;
+  suggestedCategory?: GrievanceCategory;
+  selectedCategorySimilarity?: number;
+  categoryScores?: Record<string, number>;
+  rankedCategories?: RankedCategoryScore[];
+  descriptionImageSimilarity?: number;
+  descriptionCategorySimilarity?: number;
+  categoryMargin?: number;
+  isCategoryMatch?: boolean;
+  isAmbiguous?: boolean;
+  reviewRequired?: boolean;
+  analyzedAt?: string;
+  inferenceTimeMs?: number;
+}
+
+export interface GrievancePriorityAssessment {
+  status: AiAnalysisStatus;
+  aiSuggestedPriority?: GrievancePriority;
+  priorityReason?: string;
+  severityIndicators?: string[];
+  safetyRisk?: 'LOW' | 'MODERATE' | 'HIGH' | 'SEVERE';
+  reliability?: 'LOW' | 'MODERATE';
+  reviewRequired?: boolean;
+  model?: string;
+  modelVersion?: string;
+  analyzedAt?: string;
+  priorityReviewStatus?: 'PENDING' | 'REVIEWED';
+  priorityReviewedBy?: string;
+  priorityReviewedAt?: string;
+  priorityReviewNote?: string;
+}
+
 export interface Grievance {
   id: string;
   trackingNumber: string;
@@ -97,6 +140,10 @@ export interface Grievance {
     potentialDuplicateIds?: string[];
     suggestedDepartment: string;
   };
+  aiAnalysis?: GrievanceAiAnalysis;
+  priorityAssessment?: GrievancePriorityAssessment;
+  finalCategory?: GrievanceCategory;
+  categoryReviewedAt?: string;
   timeline: GrievanceTimelineEvent[];
 }
 

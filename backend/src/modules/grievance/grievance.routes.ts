@@ -8,6 +8,8 @@ import {
   getPublicStatsController,
   getGrievanceByIdController,
   updateGrievanceStatusController,
+  updateGrievanceCategoryController,
+  updateGrievancePriorityController,
 } from './grievance.controller.js';
 import { uploadEvidenceMiddleware } from '../../middlewares/upload.middleware.js';
 import { uploadEvidenceController } from '../../controllers/upload.controller.js';
@@ -37,3 +39,9 @@ grievanceRouter.get('/:id', authenticate, getGrievanceByIdController);
 
 // PATCH /api/complaints/:id/status - Update grievance status (Admin only)
 grievanceRouter.patch('/:id/status', authenticate, requireAdmin, updateGrievanceStatusController);
+
+// PATCH /api/complaints/:id/category - Set admin final reviewed category (Admin only)
+grievanceRouter.patch('/:id/category', authenticate, requireAdmin, updateGrievanceCategoryController);
+
+// PATCH /api/complaints/:id/priority - Set admin final priority (Admin only)
+grievanceRouter.patch('/:id/priority', authenticate, requireAdmin, updateGrievancePriorityController);

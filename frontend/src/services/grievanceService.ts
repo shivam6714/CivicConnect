@@ -338,4 +338,56 @@ export const grievanceService = {
 
     return updated;
   },
+
+  /**
+   * Set admin's final reviewed category via PATCH /api/complaints/${id}/category
+   */
+  async updateGrievanceCategory(
+    id: string,
+    finalCategory: Grievance['category'],
+    note?: string
+  ): Promise<Grievance> {
+    const response = await apiClient<{
+      success: boolean;
+      complaint?: Grievance;
+      grievance?: Grievance;
+      data?: Grievance;
+    }>(`/api/complaints/${id}/category`, {
+      method: 'PATCH',
+      body: JSON.stringify({ finalCategory, note }),
+    });
+
+    const updated = response.complaint || response.grievance || response.data;
+    if (!updated) {
+      throw new Error('Server did not return updated grievance.');
+    }
+
+    return updated;
+  },
+
+  /**
+   * Set admin's final priority via PATCH /api/complaints/${id}/priority
+   */
+  async updateGrievancePriority(
+    id: string,
+    priority: Grievance['priority'],
+    note?: string
+  ): Promise<Grievance> {
+    const response = await apiClient<{
+      success: boolean;
+      complaint?: Grievance;
+      grievance?: Grievance;
+      data?: Grievance;
+    }>(`/api/complaints/${id}/priority`, {
+      method: 'PATCH',
+      body: JSON.stringify({ priority, note }),
+    });
+
+    const updated = response.complaint || response.grievance || response.data;
+    if (!updated) {
+      throw new Error('Server did not return updated grievance.');
+    }
+
+    return updated;
+  },
 };

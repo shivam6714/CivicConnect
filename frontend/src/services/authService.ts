@@ -441,6 +441,44 @@ export const authService = {
   },
 
   /**
+   * Citizen login/registration with mobile number and password via POST /api/auth/citizen-login
+   */
+  async loginCitizenWithPassword(
+    phoneNumber: string,
+    password: string,
+    fullName?: string
+  ): Promise<User> {
+    const response = await apiClient<{
+      success: boolean;
+      token: string;
+      user: BackendCitizenUser;
+      message?: string;
+    }>('/api/auth/citizen-login', {
+      method: 'POST',
+      body: JSON.stringify({
+        phoneNumber: extractTenDigitMobile(phoneNumber),
+        password,
+        ...(fullName?.trim() ? { fullName: fullName.trim() } : {}),
+      }),
+    });
+
+    if (!response.token || !response.user) {
+      throw new Error(response.message || 'Authentication failed.');
+    }
+
+    localStorage.setItem(TOKEN_STORAGE_KEY, response.token);
+    const mappedUser: User = {
+      id: response.user.id,
+      name: response.user.fullName || `Citizen (${response.user.phoneNumber.slice(-4)})`,
+      phone: response.user.phoneNumber,
+      role: 'CITIZEN',
+    };
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(mappedUser));
+    window.dispatchEvent(new Event('civic:session-updated'));
+    return mappedUser;
+  },
+
+  /**
    * Clear all client-side authentication states on logout
    */
   async logout(): Promise<void> {

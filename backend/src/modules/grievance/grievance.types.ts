@@ -88,6 +88,24 @@ export const updateGrievanceStatusSchema = z.object({
 
 export type UpdateGrievanceStatusInput = z.infer<typeof updateGrievanceStatusSchema>;
 
+export const updateGrievanceCategorySchema = z.object({
+  finalCategory: z.enum(GRIEVANCE_CATEGORIES, {
+    message: `Invalid category. Must be one of: ${GRIEVANCE_CATEGORIES.join(', ')}`,
+  }),
+  note: z.string().trim().max(1000, 'Note must not exceed 1000 characters').optional(),
+});
+
+export type UpdateGrievanceCategoryInput = z.infer<typeof updateGrievanceCategorySchema>;
+
+export const updateGrievancePrioritySchema = z.object({
+  priority: z.enum(GRIEVANCE_PRIORITIES, {
+    message: `Invalid priority. Must be one of: ${GRIEVANCE_PRIORITIES.join(', ')}`,
+  }),
+  note: z.string().trim().max(1000, 'Note must not exceed 1000 characters').optional(),
+});
+
+export type UpdateGrievancePriorityInput = z.infer<typeof updateGrievancePrioritySchema>;
+
 export interface GrievanceFilterOptions {
   status?: GrievanceStatus;
   category?: GrievanceCategory;
@@ -102,6 +120,40 @@ export interface GrievanceTimelineItem {
   timestamp: string;
   actor: string;
   note?: string;
+}
+
+export type AiAnalysisStatus = 'completed' | 'unavailable' | 'failed';
+
+export interface GrievanceAiAnalysis {
+  status: AiAnalysisStatus;
+  model?: string;
+  modelVersion?: string;
+  suggestedCategory?: GrievanceCategory;
+  categoryScores?: Record<string, number>;
+  descriptionImageSimilarity?: number;
+  descriptionCategorySimilarity?: number;
+  categoryMargin?: number;
+  isCategoryMatch?: boolean;
+  isAmbiguous?: boolean;
+  reviewRequired?: boolean;
+  analyzedAt?: string;
+}
+
+export interface GrievancePriorityAssessment {
+  status: AiAnalysisStatus;
+  aiSuggestedPriority?: GrievancePriority;
+  priorityReason?: string;
+  severityIndicators?: string[];
+  safetyRisk?: 'LOW' | 'MODERATE' | 'HIGH' | 'SEVERE';
+  reliability?: 'LOW' | 'MODERATE';
+  reviewRequired?: boolean;
+  model?: string;
+  modelVersion?: string;
+  analyzedAt?: string;
+  priorityReviewStatus?: 'PENDING' | 'REVIEWED';
+  priorityReviewedBy?: string;
+  priorityReviewedAt?: string;
+  priorityReviewNote?: string;
 }
 
 export interface FormattedGrievance {
@@ -137,6 +189,10 @@ export interface FormattedGrievance {
   resolvedAt?: string;
   slaDeadline?: string;
   timeline: GrievanceTimelineItem[];
+  aiAnalysis?: GrievanceAiAnalysis;
+  priorityAssessment?: GrievancePriorityAssessment;
+  finalCategory?: GrievanceCategory;
+  categoryReviewedAt?: string;
 }
 
 /**

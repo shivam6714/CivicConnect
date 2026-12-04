@@ -4,6 +4,7 @@ import { grievanceService } from '../services/grievanceService';
 import { Grievance, GrievanceStatus } from '../types/grievance';
 import { JAMMU_WARDS } from '../data/jammuWards';
 import { GrievanceCard } from '../components/grievance/GrievanceCard';
+import { ComplaintDetailModal } from '../components/grievance/ComplaintDetailModal';
 import { Card } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { EmptyState } from '../components/common/EmptyState';
@@ -25,6 +26,7 @@ export const TriageDashboardPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [wardFilter, setWardFilter] = useState<number | 'ALL'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [selectedGrievance, setSelectedGrievance] = useState<Grievance | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -307,16 +309,31 @@ export const TriageDashboardPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredGrievances.map((grievance) => (
-            <GrievanceCard
+            <div
               key={grievance.id}
-              grievance={grievance}
-              onSupport={handleSupport}
-              showAdminActions={true}
-              onStatusChange={handleStatusChange}
-            />
+              onClick={() => setSelectedGrievance(grievance)}
+              className="cursor-pointer"
+            >
+              <GrievanceCard
+                grievance={grievance}
+                onSupport={handleSupport}
+                showAdminActions={true}
+                onStatusChange={handleStatusChange}
+              />
+            </div>
           ))}
         </div>
       )}
+
+      <ComplaintDetailModal
+        grievance={selectedGrievance}
+        isOpen={Boolean(selectedGrievance)}
+        onClose={() => setSelectedGrievance(null)}
+        onStatusUpdated={(updated) => {
+          setGrievances((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+          setSelectedGrievance(updated);
+        }}
+      />
     </div>
   );
 };

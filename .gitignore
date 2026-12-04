@@ -40,3 +40,7 @@ powershell.cmd
 # Uploaded evidence media files
 uploads/
 **/uploads/
+
+# ML experiment outputs
+backend/ml-service/data/
+*.bak

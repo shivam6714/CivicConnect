@@ -10,7 +10,8 @@ import {
 } from './otp.utils.js';
 import { UserModel, formatCitizenUser } from './user.model.js';
 import { generateAuthToken } from './jwt.utils.js';
-import type { RequestOtpResponse, VerifyOtpInput, VerifyOtpResponse, AdminLoginInput, CitizenUser } from './auth.types.js';
+import nodeCrypto from 'node:crypto';
+import type { RequestOtpResponse, VerifyOtpInput, VerifyOtpResponse, AdminLoginInput, CitizenPasswordLoginInput, CitizenUser } from './auth.types.js';
 import { getOtpProvider, MockOtpProvider } from '../../providers/otp/index.js';
 import { config } from '../../config/index.js';
 import { isDbConnected } from '../../config/db.js';
@@ -438,6 +439,65 @@ export class AuthService {
       message: 'Administrator authenticated successfully.',
       token,
       user: adminUser,
+    };
+  }
+
+  /**
+   * Citizen login/registration with mobile number + password.
+   * Uses scryptSync + timingSafeEqual for password hashing/verification.
+   */
+  async citizenPasswordLogin(input: CitizenPasswordLoginInput) {
+    const normalizedPhone = input.phoneNumber.replace(/\D/g, '').slice(-10);
+    const loginTime = new Date();
+
+    const hashPassword = (password: string, salt: string) =>
+      `${salt}:${nodeCrypto.scryptSync(password, salt, 64).toString('hex')}`;
+
+    const verifyPassword = (password: string, stored: string) => {
+      const [salt, keyHex] = stored.split(':');
+      if (!salt || !keyHex) return false;
+      const derived = nodeCrypto.scryptSync(password, salt, 64);
+      const keyBuf = Buffer.from(keyHex, 'hex');
+      return derived.length === keyBuf.length && nodeCrypto.timingSafeEqual(derived, keyBuf);
+    };
+
+    let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
+
+    if (!user) {
+      const salt = nodeCrypto.randomBytes(16).toString('hex');
+      user = await UserModel.create({
+        phoneNumber: normalizedPhone,
+        fullName: input.fullName || undefined,
+        role: 'citizen',
+        isPhoneVerified: true,
+        passwordHash: hashPassword(input.password, salt),
+        lastLoginAt: loginTime,
+      });
+    } else if (!user.passwordHash) {
+      // Legacy OTP-only user setting a password for the first time
+      const salt = nodeCrypto.randomBytes(16).toString('hex');
+      user.passwordHash = hashPassword(input.password, salt);
+      if (input.fullName && !user.fullName) {
+        user.fullName = input.fullName;
+      }
+      user.isPhoneVerified = true;
+      user.lastLoginAt = loginTime;
+      await user.save();
+    } else {
+      if (!verifyPassword(input.password, user.passwordHash)) {
+        throw new UnauthorizedError('Invalid mobile number or password.');
+      }
+      user.lastLoginAt = loginTime;
+      await user.save();
+    }
+
+    const token = generateAuthToken(user);
+
+    return {
+      success: true,
+      message: 'Citizen authenticated successfully.',
+      token,
+      user,
     };
   }
 }
