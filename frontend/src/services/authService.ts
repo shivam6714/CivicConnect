@@ -20,7 +20,6 @@
 
 import { User } from '../types/user';
 import { apiClient, TOKEN_STORAGE_KEY } from './apiClient';
-import { mockAuthService } from './mockAuthService';
 import { DEMO_CITIZEN_ACCOUNT } from '../data/mockUsers';
 
 export const SESSION_STORAGE_KEY = 'civicconnect_auth_session';
@@ -298,33 +297,19 @@ export const authService = {
    * Enables the Admin Console and Grievance Triage Dashboard to view and manage canonical grievance records.
    */
   async adminLogin(adminId: string, password: string): Promise<User> {
-    try {
-      const response = await apiClient<VerifyOtpResponse>('/api/auth/admin-login', {
-        method: 'POST',
-        body: JSON.stringify({ adminId: adminId.trim(), password }),
-      });
+    const response = await apiClient<VerifyOtpResponse>('/api/auth/admin-login', {
+      method: 'POST',
+      body: JSON.stringify({ adminId: adminId.trim(), password }),
+    });
 
-      if (response.token && response.user) {
-        localStorage.setItem(TOKEN_STORAGE_KEY, response.token);
-        const frontendUser = mapBackendCitizenToUser(response.user);
-        sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(frontendUser));
-        return frontendUser;
-      }
-    } catch (err) {
-      console.warn('Backend admin login failed, evaluating local admin credentials:', err);
-      // Fallback for prototype/offline demo accounts
-      const user = await mockAuthService.adminLogin(adminId, password);
-      const token = generateDemoAdminToken(user);
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
-      return user;
+    if (!response.token || !response.user) {
+      throw new Error(response.message || 'Administrator authentication failed.');
     }
 
-    const user = await mockAuthService.adminLogin(adminId, password);
-    const token = generateDemoAdminToken(user);
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
-    return user;
+    localStorage.setItem(TOKEN_STORAGE_KEY, response.token);
+    const frontendUser = mapBackendCitizenToUser(response.user);
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(frontendUser));
+    return frontendUser;
   },
 
   /**
