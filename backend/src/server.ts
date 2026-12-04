@@ -1,7 +1,6 @@
 import { app } from './app.js';
 import { config, validateConfig } from './config/index.js';
 import { connectDB, disconnectDB } from './config/db.js';
-import { initAuthIndexes } from './modules/auth/index.js';
 import type { Server } from 'node:http';
 
 let server: Server | null = null;
@@ -19,7 +18,6 @@ async function startServer(): Promise<void> {
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
           await connectDB();
-          await initAuthIndexes();
           connected = true;
           break;
         } catch (dbErr) {

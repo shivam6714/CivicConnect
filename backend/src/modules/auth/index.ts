@@ -1,7 +1,4 @@
 export * from './auth.types.js';
-export * from './otp.utils.js';
-export * from './otp.model.js';
-export * from './otpThrottle.model.js';
 export * from './user.model.js';
 export * from './jwt.utils.js';
 export * from './auth.service.js';

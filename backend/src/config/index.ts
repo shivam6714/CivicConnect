@@ -12,13 +12,6 @@ export interface AppConfig {
   mongoUri: string;
   jwtSecret: string;
   jwtExpiresIn: string;
-  otpSecret: string;
-  otp: {
-    provider: string;
-    expiryMinutes: number;
-    maxAttempts: number;
-    resendCooldownSeconds: number;
-  };
   storage: {
     provider: 'local' | 's3';
     localDir: string;
@@ -107,13 +100,6 @@ export const config: AppConfig = {
   mongoUri,
   jwtSecret: process.env.JWT_SECRET || 'civicconnect_dev_insecure_secret_change_in_production',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  otpSecret: process.env.OTP_SECRET || 'dev_otp_pepper_secret_civicconnect_jammu_2026',
-  otp: {
-    provider: process.env.OTP_PROVIDER || 'mock',
-    expiryMinutes: parseInt(process.env.OTP_EXPIRY_MINUTES || '5', 10),
-    maxAttempts: parseInt(process.env.OTP_MAX_ATTEMPTS || '3', 10),
-    resendCooldownSeconds: parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10),
-  },
   storage: {
     provider: (process.env.STORAGE_PROVIDER?.toLowerCase() === 's3' ? 's3' : 'local') as 'local' | 's3',
     localDir: process.env.STORAGE_LOCAL_DIR || 'uploads',
@@ -155,16 +141,7 @@ export function validateConfig(): void {
 
   // Production-specific security validations
   if (config.nodeEnv === 'production') {
-    // 1. OTP Provider Safety in Production
-    const otpProvider = config.otp.provider.trim().toLowerCase();
-    if (!otpProvider || otpProvider === 'mock' || otpProvider === 'development') {
-      throw new Error(
-        'Configuration Error: OTP_PROVIDER cannot be "mock" in production mode. ' +
-        'A production SMS gateway provider must be configured to prevent mock authentication in production.'
-      );
-    }
-
-    // 2. JWT Secret Safety in Production
+    // 1. JWT Secret Safety in Production
     if (!config.jwtSecret || config.jwtSecret.trim().length === 0) {
       throw new Error(
         'Configuration Error: JWT_SECRET is required and cannot be empty in production.'
@@ -182,27 +159,6 @@ export function validateConfig(): void {
     if (config.jwtSecret.length < MIN_JWT_SECRET_LENGTH) {
       throw new Error(
         `Configuration Error: JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters long in production for cryptographic security.`
-      );
-    }
-
-    // 3. OTP Pepper Secret Safety in Production
-    if (!config.otpSecret || config.otpSecret.trim().length === 0) {
-      throw new Error(
-        'Configuration Error: OTP_SECRET is required and cannot be empty in production.'
-      );
-    }
-
-    const normalizedOtpSecret = config.otpSecret.trim().toLowerCase();
-    if (KNOWN_PLACEHOLDER_JWT_SECRETS.has(normalizedOtpSecret)) {
-      throw new Error(
-        'Configuration Error: OTP_SECRET is set to an insecure placeholder value. ' +
-        'A secure, randomly generated secret is required in production.'
-      );
-    }
-
-    if (config.otpSecret.length < MIN_JWT_SECRET_LENGTH) {
-      throw new Error(
-        `Configuration Error: OTP_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters long in production for cryptographic security.`
       );
     }
   }

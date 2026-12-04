@@ -15,8 +15,8 @@ rootRouter.get('/', (req: Request, res: Response) => {
     version: '1.0.0',
     endpoints: {
       health: '/health',
-      requestOtp: '/api/auth/request-otp',
-      verifyOtp: '/api/auth/verify-otp',
+      citizenLogin: '/api/auth/citizen-login',
+      adminLogin: '/api/auth/admin-login',
       complaints: '/api/complaints',
       myComplaints: '/api/complaints/my',
       mapComplaints: '/api/complaints/map',
