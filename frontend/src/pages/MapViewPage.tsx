@@ -198,7 +198,7 @@ export const MapViewPage: React.FC = () => {
             </div>
           </div>
         )}
-        <div className="flex-1 w-full h-full relative">
+        <div className="flex-1 w-full min-h-[550px] h-[calc(100vh-140px)] relative">
           <InteractiveMap
             height="100%"
             zoom={mapZoom}
