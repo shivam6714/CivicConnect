@@ -234,3 +234,7 @@ def get_clip_analyzer() -> ClipComplaintAnalyzer:
     if _analyzer is None:
         _analyzer = ClipComplaintAnalyzer()
     return _analyzer
+
+
+def is_model_loaded() -> bool:
+    return _analyzer is not None
