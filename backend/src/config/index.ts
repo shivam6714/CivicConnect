@@ -13,7 +13,7 @@ export interface AppConfig {
   jwtSecret: string;
   jwtExpiresIn: string;
   storage: {
-    provider: 'local' | 's3';
+    provider: 'local' | 's3' | 'cloudinary';
     localDir: string;
     maxFileSizeBytes: number;
     allowedMimeTypes: string[];
@@ -101,7 +101,11 @@ export const config: AppConfig = {
   jwtSecret: process.env.JWT_SECRET || 'civicconnect_dev_insecure_secret_change_in_production',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   storage: {
-    provider: (process.env.STORAGE_PROVIDER?.toLowerCase() === 's3' ? 's3' : 'local') as 'local' | 's3',
+    provider: (process.env.STORAGE_PROVIDER?.toLowerCase() === 'cloudinary'
+      ? 'cloudinary'
+      : process.env.STORAGE_PROVIDER?.toLowerCase() === 's3'
+      ? 's3'
+      : 'local') as 'local' | 's3' | 'cloudinary',
     localDir: process.env.STORAGE_LOCAL_DIR || 'uploads',
     maxFileSizeBytes: parseInt(process.env.STORAGE_MAX_FILE_SIZE_BYTES || String(5 * 1024 * 1024), 10),
     allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],

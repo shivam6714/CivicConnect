@@ -9,6 +9,37 @@ import type {
 
 const DEFAULT_ML_SERVICE_URL = 'http://localhost:8001';
 const ML_REQUEST_TIMEOUT_MS = 15000;
+const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+async function loadImageBuffer(imageSource: string): Promise<{ buffer: Buffer; filename: string }> {
+  if (imageSource.startsWith('https://') || imageSource.startsWith('http://')) {
+    const parsed = new URL(imageSource);
+    const isTrustedCloudinary =
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'res.cloudinary.com' || parsed.hostname.endsWith('.cloudinary.com'));
+    if (!isTrustedCloudinary) {
+      throw new Error(`Untrusted remote image URL host: ${parsed.hostname}`);
+    }
+
+    const res = await fetch(imageSource, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch remote image (${res.status})`);
+    }
+    const contentLength = Number(res.headers.get('content-length') || 0);
+    if (contentLength > MAX_REMOTE_IMAGE_BYTES) {
+      throw new Error(`Remote image exceeds ${MAX_REMOTE_IMAGE_BYTES} byte limit.`);
+    }
+    const arrayBuf = await res.arrayBuffer();
+    if (arrayBuf.byteLength > MAX_REMOTE_IMAGE_BYTES) {
+      throw new Error(`Remote image exceeds ${MAX_REMOTE_IMAGE_BYTES} byte limit.`);
+    }
+    const filename = path.basename(parsed.pathname) || 'complaint-image.jpg';
+    return { buffer: Buffer.from(arrayBuf), filename };
+  }
+
+  const buffer = await fs.readFile(imageSource);
+  return { buffer, filename: path.basename(imageSource) };
+}
 
 interface FastApiAnalysisResponse {
   status: string;
@@ -41,11 +72,10 @@ export async function analyzeComplaintWithClip(
   const analyzedAt = new Date().toISOString();
 
   try {
-    const imageBuffer = await fs.readFile(localImagePath);
-    const filename = path.basename(localImagePath);
+    const { buffer: imageBuffer, filename } = await loadImageBuffer(localImagePath);
 
     const formData = new FormData();
-    formData.append('image', new Blob([imageBuffer]), filename);
+    formData.append('image', new Blob([new Uint8Array(imageBuffer)]), filename);
     formData.append('description', description);
     formData.append('selected_category', selectedCategory);
 
@@ -121,9 +151,8 @@ export async function assessComplaintPriority(
     formData.append('selected_category', selectedCategory);
 
     if (localImagePath) {
-      const imageBuffer = await fs.readFile(localImagePath);
-      const filename = path.basename(localImagePath);
-      formData.append('image', new Blob([imageBuffer]), filename);
+      const { buffer: imageBuffer, filename } = await loadImageBuffer(localImagePath);
+      formData.append('image', new Blob([new Uint8Array(imageBuffer)]), filename);
     }
 
     const response = await fetch(endpoint, {

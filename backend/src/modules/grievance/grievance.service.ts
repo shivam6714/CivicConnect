@@ -123,12 +123,15 @@ export class GrievanceService {
       note: 'Initial grievance submitted via CivicConnect Web',
     };
 
+    const imageSource =
+      localImagePath || (sanitizedImageUrl?.startsWith('http') ? sanitizedImageUrl : undefined);
+
     // Run CLIP AI category analysis and priority assessment (never blocks complaint creation)
     const [aiAnalysis, priorityAssessment] = await Promise.all([
-      localImagePath
-        ? analyzeComplaintWithClip(localImagePath, input.description, input.category)
+      imageSource
+        ? analyzeComplaintWithClip(imageSource, input.description, input.category)
         : Promise.resolve(undefined),
-      assessComplaintPriority(input.description, input.category, localImagePath),
+      assessComplaintPriority(input.description, input.category, imageSource),
     ]);
 
     const provisionalPriority = priorityAssessment.aiSuggestedPriority || 'MEDIUM';
