@@ -62,3 +62,15 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 app.include_router(health_router)
 app.include_router(analysis_router)
 app.include_router(priority_router)
+
+
+@app.on_event("startup")
+async def preload_model() -> None:
+    """Preload TinyCLIP ONNX session once at startup so /health reflects readiness."""
+    from app.services.clip_service import get_clip_analyzer
+
+    try:
+        get_clip_analyzer()
+        logger.info("TinyCLIP ONNX model preloaded successfully.")
+    except Exception as exc:
+        logger.exception("Failed to preload TinyCLIP ONNX model at startup: %s", exc)

@@ -1,20 +1,27 @@
 import io
 import logging
 import time
-from typing import Any
 
-import torch
-import torch.nn.functional as F
+import numpy as np
+import onnxruntime as ort
+from huggingface_hub import hf_hub_download
 from PIL import Image, UnidentifiedImageError
-from transformers import CLIPModel, CLIPProcessor
+from tokenizers import Tokenizer
 
 from app.schemas.analysis import CategoryScore, ComplaintAnalysisResponse
 
 logger = logging.getLogger(__name__)
 
-MODEL_ID = "openai/clip-vit-base-patch32"
-MODEL_VERSION = "clip-vit-base-patch32-v1"
+MODEL_ID = "onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX"
+ONNX_FILENAME = "onnx/model.onnx"
+MODEL_VERSION = "tinyclip-vit-8m-text-3m-onnx-v1"
 AMBIGUITY_MARGIN_THRESHOLD = 0.02
+
+# Standard CLIP image normalization constants
+CLIP_MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
+CLIP_STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
+IMAGE_SIZE = 224
+MAX_TEXT_LENGTH = 77
 
 CATEGORY_PROMPTS: dict[str, list[str]] = {
     "POTHOLE_ROAD": [
@@ -50,43 +57,88 @@ CATEGORY_PROMPTS: dict[str, list[str]] = {
 VALID_CATEGORIES = tuple(CATEGORY_PROMPTS.keys())
 
 
-def _extract_pooled_tensor(model_output: Any) -> torch.Tensor:
-    return (
-        model_output.pooler_output
-        if hasattr(model_output, "pooler_output")
-        else model_output
-    )
+def _l2_normalize(arr: np.ndarray) -> np.ndarray:
+    norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+    norms = np.where(norms == 0, 1.0, norms)
+    return arr / norms
+
+
+def _preprocess_image(image: Image.Image) -> np.ndarray:
+    """Resize (shortest edge 224, bicubic), center crop 224x224, normalize, NCHW float32."""
+    w, h = image.size
+    if w < h:
+        new_w, new_h = IMAGE_SIZE, int(round(h * IMAGE_SIZE / w))
+    else:
+        new_w, new_h = int(round(w * IMAGE_SIZE / h)), IMAGE_SIZE
+    resized = image.resize((new_w, new_h), Image.Resampling.BICUBIC)
+    left = (new_w - IMAGE_SIZE) // 2
+    top = (new_h - IMAGE_SIZE) // 2
+    cropped = resized.crop((left, top, left + IMAGE_SIZE, top + IMAGE_SIZE))
+
+    arr = np.asarray(cropped, dtype=np.float32) / 255.0
+    arr = (arr - CLIP_MEAN) / CLIP_STD
+    arr = np.transpose(arr, (2, 0, 1))  # HWC -> CHW
+    return np.expand_dims(arr, axis=0)  # 1 x 3 x 224 x 224
 
 
 class ClipComplaintAnalyzer:
-    """Singleton CLIP analyzer that loads the model once and pre-encodes category prompts."""
+    """Singleton TinyCLIP ONNX analyzer (CPU-only, zero torch/transformers runtime)."""
 
     def __init__(self) -> None:
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        logger.info("Loading %s on device=%s", MODEL_ID, self.device)
-        self.processor = CLIPProcessor.from_pretrained(MODEL_ID)
-        self.model = CLIPModel.from_pretrained(MODEL_ID).to(self.device)
-        self.model.eval()
+        logger.info("Loading %s (%s) on CPUExecutionProvider", MODEL_ID, ONNX_FILENAME)
+        onnx_path = hf_hub_download(repo_id=MODEL_ID, filename=ONNX_FILENAME)
+        tokenizer_path = hf_hub_download(repo_id=MODEL_ID, filename="tokenizer.json")
 
-        # Pre-encode and normalize all category prompts once
+        self.tokenizer = Tokenizer.from_file(tokenizer_path)
+        self.tokenizer.enable_truncation(max_length=MAX_TEXT_LENGTH)
+        self.tokenizer.enable_padding(length=MAX_TEXT_LENGTH)
+
+        sess_options = ort.SessionOptions()
+        self.session = ort.InferenceSession(
+            onnx_path, sess_options, providers=["CPUExecutionProvider"]
+        )
+        self._output_names = [out.name for out in self.session.get_outputs()]
+
+        # Pre-encode and L2-normalize all category prompts once at startup
         self._prompt_entries: list[tuple[str, str]] = [
             (cat, prompt)
             for cat, prompts in CATEGORY_PROMPTS.items()
             for prompt in prompts
         ]
         prompt_texts = [prompt for _, prompt in self._prompt_entries]
-        text_inputs = self.processor(
-            text=prompt_texts, return_tensors="pt", padding=True
-        ).to(self.device)
+        dummy_image = np.zeros((1, 3, IMAGE_SIZE, IMAGE_SIZE), dtype=np.float32)
+        _, prompt_embeds = self._run_onnx(dummy_image, prompt_texts)
+        self._prompt_embeddings = prompt_embeds
 
-        with torch.inference_mode():
-            text_features = _extract_pooled_tensor(
-                self.model.get_text_features(
-                    input_ids=text_inputs["input_ids"],
-                    attention_mask=text_inputs["attention_mask"],
-                )
-            )
-            self._prompt_embeddings = F.normalize(text_features, p=2, dim=-1)
+    def _tokenize(self, texts: list[str]) -> tuple[np.ndarray, np.ndarray]:
+        encodings = self.tokenizer.encode_batch(texts)
+        input_ids = np.array([enc.ids for enc in encodings], dtype=np.int64)
+        attention_mask = np.array([enc.attention_mask for enc in encodings], dtype=np.int64)
+        return input_ids, attention_mask
+
+    def _run_onnx(
+        self, pixel_values: np.ndarray, texts: list[str]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        input_ids, attention_mask = self._tokenize(texts)
+        outputs = self.session.run(
+            None,
+            {
+                "input_ids": input_ids,
+                "attention_mask": attention_mask,
+                "pixel_values": pixel_values,
+            },
+        )
+        out_map = dict(zip(self._output_names, outputs))
+        image_embeds = _l2_normalize(out_map["image_embeds"])
+        text_embeds = _l2_normalize(out_map["text_embeds"])
+        return image_embeds, text_embeds
+
+    def encode_image_and_texts(
+        self, image: Image.Image, texts: list[str]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Public helper for downstream services (e.g. priority cues) reusing the same ONNX session."""
+        pixel_values = _preprocess_image(image)
+        return self._run_onnx(pixel_values, texts)
 
     def analyze(
         self, image_bytes: bytes, description: str, selected_category: str
@@ -107,37 +159,19 @@ class ClipComplaintAnalyzer:
 
         start_time = time.perf_counter()
 
-        inputs = self.processor(
-            text=[cleaned_desc],
-            images=image,
-            return_tensors="pt",
-            padding=True,
-        ).to(self.device)
+        image_embedding, desc_embedding = self.encode_image_and_texts(
+            image, [cleaned_desc]
+        )
 
-        with torch.inference_mode():
-            image_features = _extract_pooled_tensor(
-                self.model.get_image_features(pixel_values=inputs["pixel_values"])
-            )
-            desc_features = _extract_pooled_tensor(
-                self.model.get_text_features(
-                    input_ids=inputs["input_ids"],
-                    attention_mask=inputs["attention_mask"],
-                )
-            )
-
-            image_embedding = F.normalize(image_features, p=2, dim=-1)
-            desc_embedding = F.normalize(desc_features, p=2, dim=-1)
-
-            # Signal 1: Image vs all category prompts
-            img_prompt_sims = (image_embedding @ self._prompt_embeddings.T).squeeze(0).tolist()
-            # Signal 2: Image vs citizen description
-            desc_image_sim = float((image_embedding @ desc_embedding.T).item())
-            # Signal 3: Citizen description vs selected category prompts (CLIP text space)
-            desc_prompt_sims = (desc_embedding @ self._prompt_embeddings.T).squeeze(0).tolist()
+        # Signal 1: Image vs all category prompts
+        img_prompt_sims = (image_embedding @ self._prompt_embeddings.T).squeeze(0).tolist()
+        # Signal 2: Image vs citizen description
+        desc_image_sim = float((image_embedding @ desc_embedding.T).item())
+        # Signal 3: Citizen description vs selected category prompts (CLIP text space)
+        desc_prompt_sims = (desc_embedding @ self._prompt_embeddings.T).squeeze(0).tolist()
 
         inference_ms = (time.perf_counter() - start_time) * 1000
 
-        # Best prompt & score per category for Signal 1
         best_per_category: list[CategoryScore] = []
         category_scores: dict[str, float] = {}
         for cat in VALID_CATEGORIES:
@@ -162,7 +196,6 @@ class ClipComplaintAnalyzer:
         second_score = ranked[1].similarity if len(ranked) > 1 else top_score
         category_margin = round(top_score - second_score, 6)
 
-        # Signal 3: max similarity between description and selected category's prompts
         selected_desc_matches = [
             float(score)
             for (entry_cat, _), score in zip(self._prompt_entries, desc_prompt_sims)

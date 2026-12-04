@@ -3,8 +3,6 @@ import logging
 import re
 import time
 
-import torch
-import torch.nn.functional as F
 from PIL import Image, UnidentifiedImageError
 
 from app.schemas.priority import (
@@ -13,7 +11,7 @@ from app.schemas.priority import (
     ReliabilityLevel,
     SafetyRiskLevel,
 )
-from app.services.clip_service import _extract_pooled_tensor, get_clip_analyzer
+from app.services.clip_service import get_clip_analyzer
 
 logger = logging.getLogger(__name__)
 
@@ -194,26 +192,8 @@ def assess_complaint_priority(
 
         analyzer = get_clip_analyzer()
         cue_prompts = [prompt for _, prompt, _ in VISUAL_HAZARD_CUES]
-        inputs = analyzer.processor(
-            text=cue_prompts,
-            images=image,
-            return_tensors="pt",
-            padding=True,
-        ).to(analyzer.device)
-
-        with torch.inference_mode():
-            img_feat = _extract_pooled_tensor(
-                analyzer.model.get_image_features(pixel_values=inputs["pixel_values"])
-            )
-            txt_feat = _extract_pooled_tensor(
-                analyzer.model.get_text_features(
-                    input_ids=inputs["input_ids"],
-                    attention_mask=inputs["attention_mask"],
-                )
-            )
-            img_emb = F.normalize(img_feat, p=2, dim=-1)
-            txt_emb = F.normalize(txt_feat, p=2, dim=-1)
-            sims = (img_emb @ txt_emb.T).squeeze(0).tolist()
+        img_emb, txt_emb = analyzer.encode_image_and_texts(image, cue_prompts)
+        sims = (img_emb @ txt_emb.T).squeeze(0).tolist()
 
         ranked_cues = sorted(
             zip(VISUAL_HAZARD_CUES, sims),
